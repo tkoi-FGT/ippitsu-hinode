@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>一筆の初日の出</title>
+<title>一筆の初日の出（赤富士）</title>
 <meta name="description" content="線を一本引くと、その線が稜線になって山になり、初日の出が昇ります。">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><circle cx='4' cy='4' r='3' fill='%23c9331f'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,9 +27,9 @@ nav{position:fixed;left:10px;right:10px;bottom:calc(22px + env(safe-area-inset-b
   opacity:0;transform:translateY(8px);transition:opacity 1.1s ease,transform 1.1s ease;pointer-events:none}
 nav.on{opacity:1;transform:none;pointer-events:auto}
 button{font:inherit;font-size:1rem;letter-spacing:.08em;min-height:46px;padding:9px 20px;
-  border-radius:999px;border:1px solid rgba(35,26,20,.75);
+  border-radius:4px;border:1px solid rgba(35,26,20,.75);
   background:rgba(248,241,225,.88);color:#231a14;cursor:pointer;
-  box-shadow:0 2px 10px rgba(60,40,20,.18);backdrop-filter:blur(3px)}
+  box-shadow:0 1px 4px rgba(60,40,20,.14)}
 button:active{transform:translateY(1px)}
 button:focus-visible{outline:3px solid #c9331f;outline-offset:2px}
 #send{background:#a62b1a;border-color:#a62b1a;color:#fdf6e7}
@@ -196,26 +196,58 @@ function setSound(on,fromUser){
 $('sound').onclick=()=>setSound(!soundOn,true);
 setSound(soundOn,false);
 
-/* ---------- 写真素材（無ければ手続き描画にフォールバック） ---------- */
-const tex={};
-for(const name of['rock','sky','forest']){
-  const img=new Image();
-  img.onload=()=>{tex[name]=img;
-    if(geo&&ridge&&(phase==='playing'||phase==='done')){
-      buildLayers();
-      drawScene(freezeT!==null?freezeT:Math.min(elapsed,10),performance.now());
-    }};
-  img.onerror=()=>{tex[name]=null};
-  img.src='images/'+name+'.jpg';
+/* ---------- 墨の道具（淡彩墨絵） ---------- */
+const mixA=(a,b,t,al)=>{const A=hex(a),B=hex(b);
+  return`rgba(${A.map((v,i)=>Math.round(lerp(v,B[i],t))).join(',')},${al})`};
+// 稜線の骨: 引いた線の墨が残る。にじみ→中墨→芯の三重、両端は細る
+function ridgeStroke(g,pts,coreW,alpha){
+  g.save();g.lineJoin=g.lineCap='round';g.strokeStyle='#1c1815';
+  for(const[wm,a]of[[4.2,.07],[2.1,.20],[1,alpha]]){
+    g.globalAlpha=a;
+    for(let i=1;i<pts.length;i++){
+      const u=i/(pts.length-1),taper=.35+.65*Math.sin(Math.PI*clamp(u*1.04,.02,.98));
+      g.lineWidth=Math.max(.6,coreW*wm*taper);
+      g.beginPath();g.moveTo(pts[i-1][0],pts[i-1][1]);
+      g.lineTo(pts[i][0],pts[i][1]);g.stroke();
+    }
+  }
+  g.restore();
 }
-function drawTexCover(g,img,dx,dy,dw,dh,flip){
-  const iw=img.naturalWidth||img.width,ih=img.naturalHeight||img.height;
-  if(!iw||!ih)return;
-  const scale=Math.max(dw/iw,dh/ih),sw=dw/scale,sh=dh/scale;
-  const sx=(iw-sw)/2,sy=(ih-sh)/2;
+// 乾いた筆のかすれ（飛白）: 稜線から谷筋方向へ掃く。日陰側は濃く、日向側は薄く
+function drySweeps(g,pts,r,o){
+  const{pk,sunSide,tall,count,alpha}=o;
+  g.save();g.lineCap='round';g.strokeStyle=o.col||'#23202a';
+  for(let j=0;j<count;j++){
+    const u=clamp(pk+(r()-.5)*1.25),i=Math.round(u*256);
+    const[px,py]=pts[i],dir=u<pk?-1:1;
+    const lit=(u-pk)*sunSide>0;
+    const len=tall*(.07+r()*.22),sy=py+2+r()*tall*.30;
+    const ex=px+dir*len*(.28+r()*.4),ey=sy+len;
+    const cx=px+dir*len*.12,cy=sy+len*.55;
+    const strands=3+(r()*3|0);
+    for(let k=0;k<strands;k++){
+      const off=(k-(strands-1)/2)*(2.2+r()*2.4);
+      g.globalAlpha=alpha*(lit?.55:1.35)*(.35+r()*.85);
+      g.lineWidth=.7+r()*1.9;
+      g.setLineDash([len*(.12+r()*.24),len*(.08+r()*.20)]);
+      g.lineDashOffset=-r()*len*.5;
+      g.beginPath();g.moveTo(px+off,sy);
+      g.quadraticCurveTo(cx+off,cy,ex+off,ey);g.stroke();
+    }
+  }
+  g.setLineDash([]);g.restore();
+}
+// ぼかしの帯: 横に薄く重ねて墨のむらを作る
+function bokashiBands(g,r,top,bottom,n,alpha){
   g.save();
-  if(flip){g.translate(dx+dw,dy);g.scale(-1,1);g.drawImage(img,sx,sy,sw,sh,0,0,dw,dh)}
-  else g.drawImage(img,sx,sy,sw,sh,dx,dy,dw,dh);
+  for(let j=0;j<n;j++){
+    const y=top+r()*(bottom-top),h=14+r()*46;
+    const gr=g.createLinearGradient(0,y-h,0,y+h);
+    gr.addColorStop(0,'rgba(40,38,48,0)');
+    gr.addColorStop(.5,`rgba(40,38,48,${alpha*(.5+r())})`);
+    gr.addColorStop(1,'rgba(40,38,48,0)');
+    g.fillStyle=gr;g.fillRect(0,y-h,W,h*2);
+  }
   g.restore();
 }
 
@@ -239,9 +271,9 @@ function makePaper(){
   // 薄い円相（描く前の静けさ）
   const cx=W*.5,cy=H*.46,rad=Math.min(W,H)*.34;
   g.lineCap='round';
-  g.strokeStyle='rgba(35,26,20,.040)';g.lineWidth=9;
+  g.strokeStyle='rgba(35,26,20,.020)';g.lineWidth=9;
   g.beginPath();g.arc(cx,cy,rad,-2.05,2.75);g.stroke();
-  g.strokeStyle='rgba(35,26,20,.035)';g.lineWidth=4;
+  g.strokeStyle='rgba(35,26,20,.016)';g.lineWidth=4;
   g.beginPath();g.arc(cx,cy,rad-3,-1.7,2.95);g.stroke();
 }
 function makeGrain(){
@@ -257,9 +289,9 @@ function frameAndVignette(){
   const v=x.createRadialGradient(W*.5,H*.46,Math.min(W,H)*.42,W*.5,H*.52,Math.max(W,H)*.78);
   v.addColorStop(0,'rgba(60,38,18,0)');v.addColorStop(1,'rgba(60,38,18,.20)');
   x.fillStyle=v;x.fillRect(0,0,W,H);
-  if(grainPat){x.save();x.globalAlpha=.34;x.fillStyle=grainPat;x.fillRect(0,0,W,H);x.restore()}
-  x.strokeStyle='rgba(146,110,58,.55)';x.lineWidth=1.4;x.strokeRect(9.5,9.5,W-19,H-19);
-  x.strokeStyle='rgba(146,110,58,.30)';x.lineWidth=1;x.strokeRect(14.5,14.5,W-29,H-29);
+  if(grainPat){x.save();x.globalAlpha=.22;x.fillStyle=grainPat;x.fillRect(0,0,W,H);x.restore()}
+  x.strokeStyle='rgba(38,52,88,.70)';x.lineWidth=2;x.strokeRect(11,11,W-22,H-22);
+  x.strokeStyle='rgba(38,52,88,.34)';x.lineWidth=1;x.strokeRect(16.5,16.5,W-33,H-33);
 }
 
 /* ---------- 線→稜線 ---------- */
@@ -402,15 +434,14 @@ function pine(g,px,py,h,col,r){
   g.globalAlpha=1;
 }
 function slopeShade(g,pts,sunSide,strength){
-  // 稜線の傾きで斜面の明暗を付ける（太陽を向く面は暖かく、背く面は青く沈む）
-  const dx=W/256;
+  // 稜線の傾きで斜面の明暗を付ける（太陽を向く面は紙を残して薄く、背く面は墨を濃く）
   for(let i=0;i<254;i+=2){
-    const a=pts[Math.max(0,i-4)],b=pts[Math.min(256,i+6)];
+    const a=pts[Math.max(0,i-10)],b=pts[Math.min(256,i+12)];
     const slope=(b[1]-a[1])/Math.max(1,b[0]-a[0]);
     const lit=clamp(slope*sunSide*.55,-1,1);
     if(Math.abs(lit)<.04)continue;
-    g.fillStyle=lit>0?`rgba(255,196,130,${lit*strength})`
-                     :`rgba(22,28,62,${-lit*strength*1.15})`;
+    g.fillStyle=lit>0?`rgba(248,240,222,${lit*strength})`
+                     :`rgba(26,26,40,${-lit*strength*1.5})`;
     g.beginPath();
     g.moveTo(pts[i][0],pts[i][1]);g.lineTo(pts[i+2][0],pts[i+2][1]);
     g.lineTo(pts[i+2][0],H);g.lineTo(pts[i][0],H);g.closePath();g.fill();
@@ -420,132 +451,121 @@ function buildLayers(){
   const{mainPts,farPts,hill1Pts,hill2Pts,base,amp,farBase,su,pk}=geo;
   const sunSide=su>pk?1:-1;
   layers={};
+  // 遠山: 藍の面（木版画の色版らしく平たく）
   layers.far=makeLayer(g=>{
-    const r=rnd(seedBase+7);
-    const grad=g.createLinearGradient(0,farBase-geo.farAmp,0,H*.9);
-    grad.addColorStop(0,'#6d6d94');grad.addColorStop(.55,'#9a8296');
-    grad.addColorStop(1,'#c39a8b');
-    pathOf(g,farPts);g.fillStyle=grad;g.globalAlpha=.92;g.fill();g.globalAlpha=1;
+    const r=rnd(seedBase+7),top=farBase-geo.farAmp;
+    const grad=g.createLinearGradient(0,top,0,H*.92);
+    grad.addColorStop(0,'rgba(64,84,130,.78)');
+    grad.addColorStop(.6,'rgba(92,112,152,.52)');
+    grad.addColorStop(1,'rgba(140,152,178,.30)');
+    pathOf(g,farPts);g.fillStyle=grad;g.fill();
     g.save();pathOf(g,farPts);g.clip();
-    if(tex.rock){                                    // 岩肌を霞ませて質感だけ借りる
-      g.globalAlpha=.34;
-      drawTexCover(g,tex.rock,0,farBase-geo.farAmp,W,H-(farBase-geo.farAmp),sunSide<0);
-      g.globalAlpha=1;
-      const haze=g.createLinearGradient(0,farBase-geo.farAmp,0,H);
-      haze.addColorStop(0,'rgba(150,140,175,.42)');
-      haze.addColorStop(1,'rgba(215,170,150,.30)');
-      g.fillStyle=haze;g.fillRect(0,farBase-geo.farAmp,W,H);
-      slopeShade(g,farPts,sunSide,.05);
-    }
-    for(let j=0;j<90;j++){                           // 遠山の皺
-      const i=(r()*256)|0,[px,py]=farPts[i],len=amp*(.04+r()*.10);
-      g.strokeStyle=r()<.6?`rgba(46,44,78,${.03+r()*.06})`
-                          :`rgba(255,232,210,${.03+r()*.06})`;
-      g.lineWidth=.6+r()*1.6;g.lineCap='round';
-      g.beginPath();g.moveTo(px,py+3);
-      g.quadraticCurveTo(px+(r()-.5)*len*.4,py+len*.6,px+(r()-.5)*len*.7,py+len);
-      g.stroke();
-    }
+    drySweeps(g,farPts,r,{pk:clamp(1-pk,.2,.8),sunSide,tall:geo.farAmp,count:30,alpha:.06,col:'#2c3a5e'});
     g.restore();
-    g.strokeStyle='rgba(255,238,220,.20)';g.lineWidth=1.4;   // 稜線の光
-    g.beginPath();farPts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();
+    ridgeStroke(g,farPts,1.2,.34);
   });
-  layers.main=makeLayer(g=>{
-    const r=rnd(seedBase+13),top=geo.summitY,tall=base-top;
-    const grad=g.createLinearGradient(0,top,0,H*.95);
-    grad.addColorStop(0,'#39415f');grad.addColorStop(.45,'#4c4a63');
-    grad.addColorStop(.78,'#665c60');grad.addColorStop(1,'#7d6a5e');
+  // 主峰: 青灰の版と弁柄の版の二層。日の出で赤が広がる
+  const mainLayer=red=>makeLayer(g=>{
+    const r=rnd(seedBase+13),top=geo.summitY,tall=base-top,pkX=pk*W;
+    const grad=g.createLinearGradient(0,top,0,H*.96);
+    if(red){
+      grad.addColorStop(0,'#83371f');grad.addColorStop(.32,'#9c4a28');
+      grad.addColorStop(.62,'#a0522c');grad.addColorStop(.85,'#7d4630');
+      grad.addColorStop(1,'#5c4034');
+    }else{
+      grad.addColorStop(0,'#3c4a6e');grad.addColorStop(.4,'#4d5878');
+      grad.addColorStop(.75,'#5d6274');grad.addColorStop(1,'#6a655f');
+    }
     pathOf(g,mainPts);g.fillStyle=grad;g.fill();
     g.save();pathOf(g,mainPts);g.clip();
-    if(tex.rock){                                    // 稜線の内側に岩肌写真を敷く
-      g.globalAlpha=.94;
-      drawTexCover(g,tex.rock,-W*.04,top,W*1.08,H-top,sunSide<0);
-      g.globalAlpha=1;
-      // 高さの色温度: 峰は冷たく、麓は夕映えの暖かさへ
-      const temp=g.createLinearGradient(0,top,0,H);
-      temp.addColorStop(0,'rgba(70,90,150,.16)');
-      temp.addColorStop(.55,'rgba(90,80,110,.05)');
-      temp.addColorStop(1,'rgba(190,120,80,.20)');
-      g.fillStyle=temp;g.fillRect(0,top,W,H-top);
-      slopeShade(g,mainPts,sunSide,.09);
-    }
-    // 日向と日陰
-    const pkX=pk*W;
-    let sh=g.createLinearGradient(pkX,0,pkX-sunSide*W*.55,0);
-    sh.addColorStop(0,'rgba(24,28,58,0)');sh.addColorStop(1,'rgba(24,28,58,.34)');
+    // 日陰は濃い版を重ね、日向は明るく抜く
+    let sh=g.createLinearGradient(pkX,0,pkX-sunSide*W*.58,0);
+    sh.addColorStop(0,red?'rgba(52,24,26,0)':'rgba(20,28,58,0)');
+    sh.addColorStop(1,red?'rgba(52,24,26,.44)':'rgba(20,28,58,.40)');
     g.fillStyle=sh;g.fillRect(0,top,W,H-top);
-    let li=g.createLinearGradient(pkX,0,pkX+sunSide*W*.5,0);
-    li.addColorStop(0,'rgba(255,196,130,0)');li.addColorStop(1,'rgba(255,196,130,.20)');
+    let li=g.createLinearGradient(pkX,0,pkX+sunSide*W*.52,0);
+    li.addColorStop(0,red?'rgba(255,176,102,0)':'rgba(214,226,240,0)');
+    li.addColorStop(1,red?'rgba(255,176,102,.30)':'rgba(226,196,150,.14)');
     g.fillStyle=li;g.fillRect(0,top,W,H-top);
-    // 谷筋（稜線から流れ落ちる）
-    for(let j=0;j<(tex.rock?14:30);j++){
-      const u=clamp(pk+(r()-.5)*.85),i=Math.round(u*256),[px,py]=mainPts[i];
-      const dir=u<pk?-1:1,len=tall*(.25+r()*.55);
-      g.strokeStyle=`rgba(20,22,44,${.06+r()*.10})`;
-      g.lineWidth=.8+r()*2.6;g.lineCap='round';
-      g.beginPath();g.moveTo(px,py+2);
-      g.quadraticCurveTo(px+dir*len*.14,py+len*.55,px+dir*len*(.3+r()*.3),py+len);
-      g.stroke();
-    }
-    // 山肌の皺
-    for(let j=0;j<(tex.rock?60:170);j++){
-      const u=clamp(pk+(r()-.5)*1.15),i=Math.round(u*256),[px,py]=mainPts[i];
-      const dir=u<pk?-1:1,len=tall*(.05+r()*.17),sy=py+r()*tall*.42;
+    slopeShade(g,mainPts,sunSide,.05);
+    // 木目のような流れの線（版木の彫り跡）
+    drySweeps(g,mainPts,r,{pk,sunSide,tall,count:95,alpha:.11,
+      col:red?'#4a2418':'#232c48'});
+    if(red)drySweeps(g,mainPts,r,{pk,sunSide,tall,count:38,alpha:.05,col:'#f0c9a0'});
+    // 谷筋の芯
+    g.lineCap='round';
+    for(let j=0;j<16;j++){
+      const u=clamp(pk+(r()-.5)*.9),i=Math.round(u*256),[px,py]=mainPts[i];
+      const dir=u<pk?-1:1,len=tall*(.20+r()*.36);
       const lit=(u-pk)*sunSide>0;
-      g.strokeStyle=lit&&r()<.5?`rgba(255,226,196,${.03+r()*.08})`
-                                :`rgba(18,20,42,${.04+r()*.10})`;
-      g.lineWidth=.6+r()*2;g.lineCap='round';
-      g.beginPath();g.moveTo(px,sy+3);
-      g.quadraticCurveTo(px+dir*len*.18,sy+len*.6,px+dir*len*(.35+r()*.4),sy+len);
+      g.strokeStyle=red?`rgba(56,26,18,${(lit?.06:.12)+r()*.08})`
+                       :`rgba(24,30,54,${(lit?.06:.12)+r()*.08})`;
+      g.lineWidth=.8+r()*2.2;
+      g.beginPath();g.moveTo(px,py+2);
+      g.quadraticCurveTo(px+dir*len*.13,py+len*.55,px+dir*len*(.3+r()*.3),py+len);
       g.stroke();
     }
-    // 雪（峰の高い所だけ、谷筋へ垂れる）
-    const snowN=fbm(seedBase+77,.8);
+    // 雪は白の版（峰の高い所だけ、谷へ垂れる）
+    const snowN=fbm(seedBase+77,.8),snowEdge=[];
     g.beginPath();g.moveTo(-4,-4);g.lineTo(W+4,-4);
     for(let i=256;i>=0;i--){
-      const u=i/256,s=geo.shapeMain(u);
-      const cover=sstep(.40,.66,s);
-      const depth=tall*(.010+.070*sstep(.55,.95,s))*(.45+Math.abs(snowN[i])*1.05)*cover*(tex.rock?.6:1)
+      const u=i/256,sh2=geo.shapeMain(u);
+      const cover=sstep(.50,.80,sh2);
+      const depth=tall*(.006+.034*sstep(.55,.95,sh2))*(.45+Math.abs(snowN[i])*1.05)*cover
                   -(1-cover)*5;
-      g.lineTo(mainPts[i][0],mainPts[i][1]+depth);
+      const ey=mainPts[i][1]+depth;
+      g.lineTo(mainPts[i][0],ey);
+      if(cover>.25)snowEdge.push([mainPts[i][0],ey]);
     }
     g.closePath();
-    const sg=g.createLinearGradient(0,top,0,top+tall*.20);
-    sg.addColorStop(0,'rgba(255,250,240,.97)');sg.addColorStop(.6,'rgba(243,233,220,.92)');sg.addColorStop(1,'rgba(204,214,234,.78)');
-    g.fillStyle=sg;g.globalAlpha=tex.rock?.78:.96;g.fill();g.globalAlpha=1;
-    let sSh=g.createLinearGradient(pkX,0,pkX-sunSide*W*.4,0);
-    sSh.addColorStop(0,'rgba(120,140,190,0)');sSh.addColorStop(1,'rgba(120,140,190,.30)');
-    g.fillStyle=sSh;g.fillRect(0,top,W,tall*.24);
+    const sg=g.createLinearGradient(0,top,0,top+tall*.24);
+    sg.addColorStop(0,'#faf4e4');sg.addColorStop(1,'#eee2cc');
+    g.fillStyle=sg;g.fill();
+    g.save();g.clip();
+    let sSh=g.createLinearGradient(pkX,0,pkX-sunSide*W*.42,0);
+    sSh.addColorStop(0,'rgba(96,116,164,0)');
+    sSh.addColorStop(1,'rgba(96,116,164,.24)');
+    g.fillStyle=sSh;g.fillRect(0,top,W,tall*.28);
     g.restore();
+    if(snowEdge.length>2){
+      g.strokeStyle='rgba(70,80,110,.38)';g.lineWidth=1.2;g.lineJoin='round';
+      g.beginPath();
+      snowEdge.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));
+      g.stroke();
+    }
+    g.restore();
+    ridgeStroke(g,mainPts,2.2,.95);                   // 主版の黒い稜線（引いた線の骨）
   });
+  layers.mainBlue=mainLayer(false);
+  layers.mainRed=mainLayer(true);
+  // 前景: 濃い緑の樹海
   layers.fore=makeLayer(g=>{
     const r=rnd(seedBase+23);
-    const hill=(pts,b,c1,c2,pineH,density,hazeA)=>{
+    const hill=(pts,b,cTop,cBot,pineCol,pineH,density)=>{
       const grad=g.createLinearGradient(0,b-H*.14,0,H);
-      grad.addColorStop(0,c1);grad.addColorStop(1,c2);
+      grad.addColorStop(0,cTop);grad.addColorStop(1,cBot);
       pathOf(g,pts);g.fillStyle=grad;g.fill();
-      if(tex.forest){                                // 樹冠写真を丘の形に切り抜く
-        g.save();pathOf(g,pts);g.clip();
-        g.globalAlpha=.92;
-        drawTexCover(g,tex.forest,-W*.03,b-H*.16,W*1.06,H-(b-H*.16),sunSide<0);
-        g.globalAlpha=1;
-        const dk=g.createLinearGradient(0,b-H*.16,0,H);
-        dk.addColorStop(0,`rgba(52,52,78,${hazeA})`);
-        dk.addColorStop(1,`rgba(10,10,18,${hazeA+.24})`);
-        g.fillStyle=dk;g.fillRect(0,b-H*.16,W,H);
-        g.restore();
+      g.save();pathOf(g,pts);g.clip();
+      for(let j=0;j<240;j++){                         // 樹冠の粒
+        const px=r()*W,py=b-H*.12+r()*H*.22,rad=2+r()*5;
+        g.fillStyle=r()<.72?`rgba(8,22,14,${.10+r()*.20})`
+                           :`rgba(96,140,96,${.06+r()*.12})`;
+        g.beginPath();g.arc(px,py,rad,0,TAU);g.fill();
       }
+      g.restore();
+      ridgeStroke(g,pts,1.4,.55);
       for(let i=2;i<255;i+=2){
         if(r()>density)continue;
         const[px,py]=pts[i];
-        pine(g,px+(r()-.5)*16,py+3,pineH*(.55+r()*.95),c2,r);
+        pine(g,px+(r()-.5)*16,py+3,pineH*(.55+r()*.95),pineCol,r);
       }
     };
-    hill(hill1Pts,geo.hill1Base,'#454052','#2c2836',H*.032,tex.forest?.10:.22,.34);
-    hill(hill2Pts,geo.hill2Base,'#241f2b','#141118',H*.044,tex.forest?.12:.26,.16);
-    // 画面の隅の大きな松（額縁の役目）
-    pine(g,W*.05,H+6,H*.125,'#100e14',r);
-    pine(g,W*.95,H+6,H*.105,'#100e14',r);
+    hill(hill1Pts,geo.hill1Base,'rgba(44,74,56,.94)','rgba(29,54,40,.97)',
+         '#1d3628',Math.max(H*.028,13),.15);
+    hill(hill2Pts,geo.hill2Base,'rgba(26,51,36,.98)','rgba(16,31,22,1)',
+         '#0f241a',Math.max(H*.038,17),.18);
+    pine(g,W*.07,H+6,H*.092,'#0c1c12',r);              // 隅の大きな松
+    pine(g,W*.93,H+6,H*.080,'#0c1c12',r);
   });
 }
 
@@ -560,76 +580,68 @@ const clouds=Array.from({length:7},(_,i)=>{const r=rnd(300+i);
 function drawSky(t,now){
   const dawn=ease((t-0.9)/4.4),skyA=ease(t/1.6);
   if(skyA<=0)return dawn;
+  // 藍のぼかし: 上ほど濃い藍、下は淡く暖かく（木版画の摺り）
   const stops=[
-    [0,   mix('#1c2447','#8aa7c4',dawn)],
-    [.42, mix('#4b3f63','#d3bda9',dawn)],
-    [.72, mix('#b96a5e','#f2cf9c',dawn)],
-    [1,   mix('#e8a06a','#f6e3c0',dawn)],
+    [0,   mixA('#16264c','#1e3464',dawn,.97)],
+    [.30, mixA('#2c4476','#3a5a8c',dawn,.95)],
+    [.55, mixA('#6d84a8','#93a9c2',dawn,.93)],
+    [.78, mixA('#c9a58c','#e6c294',dawn,.93)],
+    [1,   mixA('#e8b57e','#f2d49e',dawn,.96)],
   ];
-  const g=x.createLinearGradient(0,0,0,H*.92);
+  const g=x.createLinearGradient(0,0,0,H*.94);
   stops.forEach(([o,c])=>g.addColorStop(o,c));
   x.save();x.globalAlpha=skyA;x.fillStyle=g;x.fillRect(0,0,W,H);x.restore();
-  if(tex.sky){                                       // 空写真の雲を重ねる
-    x.save();x.globalAlpha=skyA*(.30+.42*dawn);
-    x.drawImage(tex.sky,0,0,W,H);x.restore();
-    // 明ける前は藍で沈め、夜明けの遷移を保つ
-    x.save();x.globalAlpha=skyA*(1-dawn)*.42;
-    const veil=x.createLinearGradient(0,0,0,H);
-    veil.addColorStop(0,'#141c3e');veil.addColorStop(.7,'#4b3f63');
-    veil.addColorStop(1,'#8a5a58');
-    x.fillStyle=veil;x.fillRect(0,0,W,H);x.restore();
-  }
-  // 星（明けるにつれ消える）
+  // 星（夜明け前だけ、控えめに）
   const starA=(1-dawn)*skyA;
   if(starA>.02){
     x.save();x.fillStyle='#fff6e0';
-    for(const s of stars){
-      x.globalAlpha=starA*.62*(.35+.65*Math.abs(Math.sin(now*.0006+s.p)));
-      x.beginPath();x.arc(s.x*W,s.y*H,s.s,0,TAU);x.fill();
+    for(const st of stars){
+      x.globalAlpha=starA*.30*(.35+.65*Math.abs(Math.sin(now*.0006+st.p)));
+      x.beginPath();x.arc(st.x*W,st.y*H*.6,st.s*.8,0,TAU);x.fill();
     }
     x.restore();
   }
-  // 横雲
+  // 鰯雲: 鱗状の小さい雲の帯を三段（白の版＋淡い影）
   x.save();
-  for(const c of clouds){
-    const cx=((c.x+now*.000001*c.v*60)%1.3-.15)*W,cy=c.y*H;
-    const w=c.w*W,h=Math.max(7,c.h*H);
-    const cg=x.createRadialGradient(cx,cy,0,cx,cy,w*.5);
-    const col=dawn<.5?'255,196,168':'255,240,222';
-    cg.addColorStop(0,`rgba(${col},${c.a*skyA*(tex.sky?.45:1)})`);
-    cg.addColorStop(1,`rgba(${col},0)`);
-    x.save();x.translate(cx,cy);x.scale(1,h/(w*.5));x.translate(-cx,-cy);
-    x.fillStyle=cg;x.beginPath();x.arc(cx,cy,w*.5,0,TAU);x.fill();x.restore();
-  }
+  const bands=[{y:.135,s:1.05,a:.85},{y:.235,s:.85,a:.72},{y:.345,s:.66,a:.58}];
+  bands.forEach((band,bi)=>{
+    const r=rnd(600+bi*17);
+    const drift=((now*.000004*(bi+1))%1)*W*.2;
+    const rx0=clamp(W*.040,11,18)*band.s,ry0=rx0*.22;
+    for(let cx=-rx0;cx<W+rx0;cx+=rx0*.92){
+      if(r()<.16)continue;                            // 雲の切れ目
+      const px=cx+drift%(rx0*.92)+(r()-.5)*rx0*.7;
+      const py=band.y*H+(r()-.5)*ry0*3.4+Math.sin(cx/W*5+bi)*3;
+      const rx=rx0*(.75+r()*.55),ry=ry0*(.8+r()*.5);
+      x.globalAlpha=skyA*band.a*.20;                 // 下の影
+      x.fillStyle='#33477a';
+      x.beginPath();x.ellipse(px,py+ry*.85,rx,ry,0,0,TAU);x.fill();
+      x.globalAlpha=skyA*band.a*(.42+.40*dawn)*(.7+r()*.5); // 白い鱗
+      x.fillStyle=mix('#e8e4da','#fdf3e2',dawn);
+      x.beginPath();x.ellipse(px,py,rx,ry,0,0,TAU);x.fill();
+    }
+  });
   x.restore();
   return dawn;
 }
 function drawSun(t,now,dawn){
   const p=easeIO((t-3.1)/3.1);if(p<=0)return;
-  const{ sunX,R }=geo,sy=lerp(geo.sunStartY,geo.sunEndY,p);
+  const{sunX}=geo,R=geo.R*.62,sy=lerp(geo.sunStartY,geo.sunEndY,p);
   x.save();
-  // ハロー
-  const breathe=1+Math.sin(now*.00045)*.035;
-  const halo=x.createRadialGradient(sunX,sy,R*.3,sunX,sy,R*5.2*breathe);
-  halo.addColorStop(0,`rgba(255,228,160,${.75*p})`);
-  halo.addColorStop(.35,`rgba(255,198,120,${.32*p})`);
-  halo.addColorStop(1,'rgba(255,190,110,0)');
+  // 淡い光の輪だけ
+  const breathe=1+Math.sin(now*.00045)*.03;
+  const halo=x.createRadialGradient(sunX,sy,R*.4,sunX,sy,R*4.4*breathe);
+  halo.addColorStop(0,`rgba(246,214,152,${.26*p})`);
+  halo.addColorStop(.4,`rgba(240,196,128,${.10*p})`);
+  halo.addColorStop(1,'rgba(240,196,128,0)');
   x.fillStyle=halo;x.fillRect(0,0,W,H);
-  // 光芒（薄く）
-  x.translate(sunX,sy);x.rotate(now*.000012);
-  x.fillStyle=`rgba(255,222,150,${.07*p*dawn})`;
-  for(let i=0;i<12;i++){
-    x.rotate(TAU/12);
-    x.beginPath();x.moveTo(R*1.05,-R*.05);x.lineTo(R*3.4,0);x.lineTo(R*1.05,R*.05);
-    x.closePath();x.fill();
-  }
   x.restore();
-  // 日輪
-  const dg=x.createRadialGradient(sunX-R*.3,sy-R*.35,R*.1,sunX,sy,R);
-  dg.addColorStop(0,'#ec7a34');dg.addColorStop(.72,'#dd4f20');dg.addColorStop(1,'#c9331f');
-  x.save();x.globalAlpha=p;x.fillStyle=dg;
+  // 朱の円（潔く平らに、縁だけ少し濃く）
+  x.save();x.globalAlpha=p;
+  x.fillStyle='#c23a1e';
   x.beginPath();x.arc(sunX,sy,R,0,TAU);x.fill();
-  x.strokeStyle='rgba(255,236,200,.38)';x.lineWidth=1.6;x.stroke();x.restore();
+  x.strokeStyle='rgba(146,40,20,.50)';x.lineWidth=1.4;x.stroke();
+  x.restore();
 }
 let revealCv=null;
 function reveal(img,prog,topY){
@@ -645,11 +657,51 @@ function reveal(img,prog,topY){
   g.clearRect(0,0,W,H);
   g.globalCompositeOperation='source-over';
   g.drawImage(img,0,0,W,H);
-  g.globalCompositeOperation='destination-in';
-  const grad=g.createLinearGradient(0,Math.max(0,revealY-soft),0,revealY+soft*.4);
-  grad.addColorStop(0,'rgba(0,0,0,1)');
-  grad.addColorStop(1,'rgba(0,0,0,0)');
-  g.fillStyle=grad;g.fillRect(0,0,W,H);
+  // 墨が滲み下りる縁: 下を消し、境目は斑に食い込ませる
+  g.globalCompositeOperation='destination-out';
+  const grad=g.createLinearGradient(0,revealY-soft,0,revealY+soft*.5);
+  grad.addColorStop(0,'rgba(0,0,0,0)');
+  grad.addColorStop(1,'rgba(0,0,0,1)');
+  g.fillStyle=grad;g.fillRect(0,revealY-soft,W,H-revealY+soft);
+  const r=rnd(777);
+  for(let i=0;i<46;i++){
+    const cx=r()*W,cy=revealY+(r()-.62)*soft*1.5,rad=8+r()*soft*.85;
+    const bg=g.createRadialGradient(cx,cy,0,cx,cy,rad);
+    bg.addColorStop(0,`rgba(0,0,0,${.28+r()*.4})`);
+    bg.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=bg;g.beginPath();g.arc(cx,cy,rad,0,TAU);g.fill();
+  }
+  g.globalCompositeOperation='source-over';
+  x.drawImage(revealCv,0,0,W,H);
+}
+// 赤い版が日向側と峰から広がる（朝日に染まる）
+function revealSide(img,prog,sunSide){
+  const p=clamp(prog);if(p<=0)return;
+  if(p>=1){x.drawImage(img,0,0,W,H);return}
+  if(!revealCv)revealCv=document.createElement('canvas');
+  if(revealCv.width!==cv.width||revealCv.height!==cv.height){
+    revealCv.width=cv.width;revealCv.height=cv.height;
+  }
+  const g=revealCv.getContext('2d');
+  g.setTransform(DPR,0,0,DPR,0,0);
+  g.clearRect(0,0,W,H);
+  g.globalCompositeOperation='source-over';
+  g.drawImage(img,0,0,W,H);
+  g.globalCompositeOperation='destination-out';
+  // 横方向: 太陽側から反対側へ
+  const bx=sunSide>0?lerp(W*1.12,-W*.12,p):lerp(-W*.12,W*1.12,p);
+  const softX=W*.20;
+  const gx=g.createLinearGradient(bx-softX,0,bx+softX,0);
+  gx.addColorStop(0,sunSide>0?'rgba(0,0,0,1)':'rgba(0,0,0,0)');
+  gx.addColorStop(1,sunSide>0?'rgba(0,0,0,0)':'rgba(0,0,0,1)');
+  g.fillStyle=gx;g.fillRect(0,0,W,H);
+  // 縦方向: 峰から麓へ（光が下りてくる）
+  const by=lerp(geo.summitY-H*.04,H*1.02,clamp(p*1.12));
+  const softY=H*.16;
+  const gy=g.createLinearGradient(0,by-softY,0,by+softY);
+  gy.addColorStop(0,'rgba(0,0,0,0)');
+  gy.addColorStop(1,'rgba(0,0,0,.92)');
+  g.fillStyle=gy;g.fillRect(0,0,W,H);
   g.globalCompositeOperation='source-over';
   x.drawImage(revealCv,0,0,W,H);
 }
@@ -659,8 +711,8 @@ function mist(y,h,alpha,now,phase){
   for(const off of[-W*.35,0,W*.35]){
     const cx=W*.5+off+drift;
     const g=x.createRadialGradient(cx,y,0,cx,y,W*.42);
-    g.addColorStop(0,`rgba(250,232,212,${alpha})`);
-    g.addColorStop(1,'rgba(250,232,212,0)');
+    g.addColorStop(0,`rgba(248,241,224,${alpha})`);
+    g.addColorStop(1,'rgba(248,241,224,0)');
     x.save();x.translate(cx,y);x.scale(1,h/(W*.42));x.translate(-cx,-y);
     x.fillStyle=g;x.beginPath();x.arc(cx,y,W*.42,0,TAU);x.fill();x.restore();
   }
@@ -736,14 +788,14 @@ function drawDust(now,dawn){
   for(const d of dust){
     const y=((d.y-now*.000001*d.v*60)%1+1)%1;
     const px=(d.x+Math.sin(now*.0002+d.p)*.012)*W;
-    x.globalAlpha=dawn*.30*(.3+.7*Math.abs(Math.sin(now*.0008+d.p)));
+    x.globalAlpha=dawn*.10*(.3+.7*Math.abs(Math.sin(now*.0008+d.p)));
     x.beginPath();x.arc(px,y*H,d.s,0,TAU);x.fill();
   }
   x.restore();
 }
 /* 言葉と落款 */
 function wordsLayout(){
-  const big=clamp(Math.min(W*.125,H*.082),34,74),small=big*.365;
+  const big=clamp(Math.min(W*.108,H*.078),32,68),small=big*.37;
   const right=geo.su<.5;                       // 太陽と反対側
   const blockW=big+small*3.6;
   const x0=right?W*.905:W*.095+blockW;
@@ -755,10 +807,18 @@ function wordsLayout(){
 function drawWords(t){
   const start=6.2;if(t<start)return;
   const L=wordsLayout();
-  const glow=x.createRadialGradient(L.x0-L.big,H*.26,0,L.x0-L.big,H*.26,H*.34);
-  glow.addColorStop(0,`rgba(255,244,220,${.30*ease((t-start)/1.2)})`);
-  glow.addColorStop(1,'rgba(255,244,220,0)');
-  x.fillStyle=glow;x.fillRect(0,0,W,H*.7);
+  // 短冊（題簽）: 藍の空の上でも言葉が読める、摺りの余白
+  const sealSize=L.big*.82,sealCy=L.top+L.big*4*1.13+sealSize*.75;
+  const cL=Math.min(...L.cols.map(c=>c.x))-L.small*1.05,cR=L.x0+L.big*.66;
+  const textB=L.top+L.small*.62+(Math.max(l1.length,l2.length)-1)*L.small*1.13+L.small*.75;
+  const cT=H*.038,cB=Math.max(sealCy+sealSize*.72,textB);
+  x.save();x.globalAlpha=ease((t-start)/.8);
+  x.fillStyle='rgba(247,239,219,.94)';x.fillRect(cL,cT,cR-cL,cB-cT);
+  x.strokeStyle='rgba(44,58,94,.85)';x.lineWidth=1.6;
+  x.strokeRect(cL+.8,cT+.8,cR-cL-1.6,cB-cT-1.6);
+  x.strokeStyle='rgba(44,58,94,.40)';x.lineWidth=1;
+  x.strokeRect(cL+5.5,cT+5.5,cR-cL-11,cB-cT-11);
+  x.restore();
   let ct=start;
   x.save();x.textAlign='center';x.textBaseline='middle';x.fillStyle='#241a12';
   for(const col of L.cols){
@@ -816,33 +876,33 @@ function drawScene(t,now){
     drawReplay(t);frameAndVignette();return;
   }
   const dawn=drawSky(t,now);
-  drawSun(t,now,dawn);
   reveal(layers.far,(t-.55)/2.0,geo.farBase-geo.farAmp);
-  mist(geo.farBase-H*.015,H*.055,.5*ease((t-1.2)/2),now,1.3);
-  reveal(layers.main,(t-1.25)/2.3,geo.summitY);
+  drawSun(t,now,dawn);
+  mist(geo.farBase-H*.015,H*.055,.26*ease((t-1.2)/2),now,1.3);
+  reveal(layers.mainBlue,(t-1.25)/2.3,geo.summitY);
+  revealSide(layers.mainRed,(t-3.45)/2.75,geo.su>geo.pk?1:-1);
   // 稜線のリムライト
   const rim=ease((t-3.4)/2.4);
   if(rim>0){
-    x.save();x.globalAlpha=rim*.55;x.strokeStyle='#ffd9a0';x.lineWidth=1.8;
-    x.shadowColor='rgba(255,190,110,.8)';x.shadowBlur=7;
+    x.save();x.globalAlpha=rim*.20;x.strokeStyle='#ffe2be';x.lineWidth=1.2;
+    x.shadowColor='rgba(255,205,150,.5)';x.shadowBlur=3;
     x.beginPath();
     geo.mainPts.forEach((p,i)=>i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]));
     x.stroke();x.restore();
   }
   drawMorphLine(t);
-  mist(geo.base-H*.01,H*.065,.62*ease((t-2.2)/2.2),now,4.1);
+  mist(geo.base-H*.01,H*.065,.17*ease((t-2.2)/2.2),now,4.1);
   reveal(layers.fore,(t-2.5)/2.0,H*.72);
-  mist(H*.90,H*.05,.4*ease((t-3.2)/2.4),now,7.7);
+  mist(H*.90,H*.05,.10*ease((t-3.2)/2.4),now,7.7);
   // 太陽の光が山肌へ回る
   if(dawn>0){
     x.save();x.globalCompositeOperation='screen';
     const g=x.createRadialGradient(geo.sunX,geo.sunEndY,0,geo.sunX,geo.sunEndY,W*.75);
-    g.addColorStop(0,`rgba(255,205,130,${.20*dawn*ease((t-4.2)/2)})`);
+    g.addColorStop(0,`rgba(255,210,150,${.08*dawn*ease((t-4.2)/2)})`);
     g.addColorStop(1,'rgba(255,205,130,0)');
     x.fillStyle=g;x.fillRect(0,0,W,H);x.restore();
   }
   drawBirds(t,now);
-  drawDust(now,dawn);
   drawWords(t);
   drawSeal(t);
   frameAndVignette();
