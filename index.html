@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>一筆の初日の出</title>
+<meta name="description" content="線を一本引くと山になり、初日の出が昇ります。">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><circle cx='4' cy='4' r='3' fill='%23c9331f'/></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Yuji+Boku&family=Yuji+Syuku&display=swap" rel="stylesheet">
+<style>
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#f3ecdc;color:#231a14;font-family:"Yuji Syuku","Hiragino Mincho ProN",serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#guide{position:fixed;left:16px;right:16px;top:12%;text-align:center;font-size:1.3rem;line-height:2;pointer-events:none}
+#words{position:fixed;top:6%;right:7%;height:56%;writing-mode:vertical-rl;pointer-events:none;line-height:1.9;letter-spacing:.14em;text-shadow:0 0 10px #fff6e0,0 0 4px #fff6e0;opacity:0;transition:opacity 2s}
+#words h1{font:400 clamp(2.6rem,11vw,4.6rem)/1.3 "Yuji Boku","Yuji Syuku",serif;margin:0 0 0 14px}
+#words p{margin:0;font-size:clamp(1rem,4.4vw,1.4rem)}
+.on#words{opacity:1}
+nav{position:fixed;left:8px;right:8px;bottom:calc(20px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+button{font:inherit;font-size:1rem;min-height:44px;padding:8px 18px;border-radius:999px;border:1px solid #231a14;background:#f8f1e1e6;color:#231a14;cursor:pointer}
+button:focus-visible{outline:3px solid #c9331f;outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="線を引く紙"></canvas>
+<div id="guide" aria-live="polite"></div>
+<div id="words" aria-live="polite"><h1>謹賀新年</h1><p id="l1"></p><p id="l2"></p></div>
+<nav>
+  <button id="auto">おまかせの一筆</button>
+  <button id="send" hidden>この山を贈る</button>
+  <button id="save" hidden>画像で保存</button>
+  <button id="again" hidden>もう一筆</button>
+</nav>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),x=cv.getContext('2d');
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches,N=48;
+let W,H,pts=null,ridge=null,rough=0,t0=0,raf=0,ac,rang=false,received=false,paper;
+const clamp=v=>Math.max(0,Math.min(1,v)),ease=v=>(v=clamp(v))*v*(3-2*v);
+const rnd=s=>()=>(s=(s*16807)%2147483647)/2147483647;
+
+function makePaper(){
+  paper=document.createElement('canvas');paper.width=W;paper.height=H;const g=paper.getContext('2d'),r=rnd(7);
+  g.fillStyle='#f3ecdc';g.fillRect(0,0,W,H);
+  for(let i=0;i<W*H/260;i++){g.strokeStyle=`rgba(120,95,60,${r()*.12})`;const a=r()*W,b=r()*H,k=r()*6.3,l=2+r()*9;g.beginPath();g.moveTo(a,b);g.lineTo(a+Math.cos(k)*l,b+Math.sin(k)*l);g.stroke()}
+}
+function resize(){
+  const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;x.setTransform(d,0,0,d,0,0);
+  makePaper();ridge?draw(performance.now()):x.drawImage(paper,0,0,W,H);
+}
+function brush(a,b,w){
+  x.strokeStyle='#1c1612';x.lineCap='round';x.lineWidth=w;x.beginPath();x.moveTo(a.x,a.y);x.lineTo(b.x,b.y);x.stroke();
+  x.globalAlpha=.25;x.lineWidth=w*1.8;x.stroke();x.globalAlpha=1;
+}
+cv.onpointerdown=e=>{if(ridge)return;try{ac=ac||new AudioContext();ac.resume()}catch(_){}
+  cv.setPointerCapture(e.pointerId);pts=[{x:e.clientX,y:e.clientY,t:e.timeStamp,w:14}];$('guide').textContent=''};
+cv.onpointermove=e=>{if(!pts||ridge)return;const a=pts[pts.length-1],d=Math.hypot(e.clientX-a.x,e.clientY-a.y);if(d<3)return;
+  const v=d/Math.max(8,e.timeStamp-a.t),w=a.w*.7+Math.max(3,18-v*9)*.3,b={x:e.clientX,y:e.clientY,t:e.timeStamp,w};brush(a,b,w);pts.push(b)};
+cv.onpointerup=()=>{if(!pts||ridge)return;
+  const xs=pts.map(p=>p.x),span=Math.max(...xs)-Math.min(...xs);
+  if(span<W*.3){pts=null;resize();guide('もう少し横に長く、\n引いてみてください');return}
+  let len=0;for(let i=1;i<pts.length;i++)len+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y);
+  const speed=len/Math.max(100,pts[pts.length-1].t-pts[0].t);
+  start(toRidge(pts),clamp((speed-.3)/1.5));pts=null};
+cv.onpointercancel=()=>{pts=null;if(!ridge)resize()};
+
+// 線を左右いっぱいの稜線（高さ0〜1）に変換する
+function toRidge(p){
+  const lo=Math.min(...p.map(q=>q.x)),hi=Math.max(...p.map(q=>q.x)),ys=p.map(q=>q.y),top=Math.min(...ys),range=Math.max(Math.max(...ys)-top,H*.12);
+  const h=Array(N).fill(null);
+  for(let i=1;i<p.length;i++)for(let k=0;k<=12;k++){const u=k/12,px=p[i-1].x+(p[i].x-p[i-1].x)*u,py=p[i-1].y+(p[i].y-p[i-1].y)*u;
+    const n=Math.round((px-lo)/(hi-lo)*(N-1)),v=1-(py-top)/range;if(h[n]===null||v>h[n])h[n]=v}
+  for(let i=1;i<N;i++)if(h[i]===null)h[i]=h[i-1];
+  return h.map(clamp);
+}
+function guide(t){$('guide').style.whiteSpace='pre-line';$('guide').textContent=t}
+function start(r,k){
+  ridge=r;rough=k;rang=false;t0=performance.now()-(calm?20000:0);
+  const i=received?'あなたに届いた山に、\n日が昇ります':'';guide(i);if(i)setTimeout(()=>guide(''),3500);
+  $('l1').textContent=k>.55?'険しい峰も軽やかに越えて':k>.2?'山も谷も味わいながら':'ゆるやかな丘を歩むように';
+  $('l2').textContent=k>.55?'高く跳ねる一年になりますように':k>.2?'実りの多い一年になりますように':'穏やかな一年になりますように';
+  $('auto').hidden=true;cancelAnimationFrame(raf);
+  if(calm){draw(performance.now());done()}else raf=requestAnimationFrame(loop);
+}
+function loop(now){draw(now);const t=(now-t0)/1000;if(t>6.5)done();if(t<10)raf=requestAnimationFrame(loop)}
+function done(){$('words').classList.add('on');['send','save','again'].forEach(i=>$(i).hidden=false)}
+function heightAt(u,r){const f=clamp(u)*(N-1),i=Math.min(N-2,f|0);return r[i]+(r[i+1]-r[i])*(f-i)}
+function mountain(base,amp,shift,color,alpha,snow){
+  const r=rnd(99+Math.round(shift*100)),p=[];
+  for(let i=0;i<=160;i++){const u=i/160,s=shift?((u+shift)%1):u,j=(r()-.5)*rough*.09;
+    p.push([u*W,base-(heightAt(s,ridge)+j)*amp])}
+  const top=Math.min(...p.map(q=>q[1])),g=x.createLinearGradient(0,top,0,H);
+  g.addColorStop(0,color);g.addColorStop(.75,color+'99');g.addColorStop(1,color+'22');
+  x.globalAlpha=alpha;x.beginPath();x.moveTo(0,H);p.forEach(q=>x.lineTo(...q));x.lineTo(W,H);x.fillStyle='#b9a291';x.fill();x.fillStyle=g;x.fill();
+  if(snow){x.save();x.clip();x.fillStyle='#fdf8ee';x.beginPath();x.moveTo(0,0);x.lineTo(W,0);
+    for(let i=60;i>=0;i--)x.lineTo(W*i/60,top+amp*.16+(i%2?amp*.07:0)+r()*10);x.fill();x.restore()}
+  x.globalAlpha=1;return p;
+}
+function draw(now){
+  const t=(now-t0)/1000,dawn=ease((t-2.5)/4);
+  x.drawImage(paper,0,0,W,H);
+  const sky=x.createLinearGradient(0,0,0,H*.8);
+  sky.addColorStop(0,'rgba(38,52,100,.75)');sky.addColorStop(.55,'rgba(226,120,100,.6)');sky.addColorStop(1,'rgba(255,205,110,.85)');
+  x.globalAlpha=dawn;x.fillStyle=sky;x.fillRect(0,0,W,H);x.globalAlpha=1;
+  const base=H*.76,amp=H*.27;
+  let low=10;for(let i=10;i<N-10;i++)if(ridge[i]<ridge[low])low=i;
+  const a=ease((t-.8)/2);
+  mountain(base-H*.05,amp*.8,.37,'#6b7188',a*.55);
+  const R=Math.min(W,H)*.11,sx=W*low/(N-1),end=base-ridge[low]*amp-R*.9,sy=end+(1-ease((t-3)/3.8))*R*3.5;
+  if(t>3){const gl=x.createRadialGradient(sx,sy,R*.5,sx,sy,R*4.5);gl.addColorStop(0,'rgba(255,226,150,.85)');gl.addColorStop(1,'rgba(255,200,100,0)');
+    x.fillStyle=gl;x.fillRect(0,0,W,H);x.fillStyle='#d5391f';x.beginPath();x.arc(sx,sy,R,0,7);x.fill()}
+  const main=mountain(base,amp,0,'#232733',a,true);
+  mountain(base+H*.13,amp*.55,.68,'#151310',ease((t-1.8)/2)*.92);
+  // 引いた線がにじんで稜線になる
+  const n=Math.ceil(ease(t/1.3)*160);x.strokeStyle='#14100d';x.lineJoin=x.lineCap='round';
+  [[16,.12],[7,.3],[3,.9]].forEach(([w,al])=>{x.globalAlpha=al*(1-dawn*.6);x.lineWidth=w;x.beginPath();main.slice(0,n+1).forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.stroke()});
+  x.globalAlpha=1;
+  if(t>5&&!rang){rang=true;bell()}
+}
+function bell(){if(!ac||ac.state!=='running')return;[220,331,443,590].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime;
+  o.frequency.value=f;g.gain.setValueAtTime(.0001,n);g.gain.exponentialRampToValueAtTime(.12/(i+1),n+.03);g.gain.exponentialRampToValueAtTime(.0001,n+5-i);o.connect(g).connect(ac.destination);o.start(n);o.stop(n+5)})}
+
+const code=()=>Math.round(rough*35).toString(36)+ridge.map(v=>Math.round(v*35).toString(36)).join('');
+function fromHash(){const m=location.hash.match(/^#m=([0-9a-z]{49})$/);if(!m)return false;
+  const v=[...m[1]].map(c=>parseInt(c,36)/35);received=true;start(v.slice(1),v[0]);return true}
+function reset(){cancelAnimationFrame(raf);ridge=pts=null;received=false;history.replaceState(null,'',location.pathname+location.search);
+  $('words').classList.remove('on');['send','save','again'].forEach(i=>$(i).hidden=true);$('auto').hidden=false;$('send').textContent='この山を贈る';
+  resize();guide('二〇二七年　未年\n好きな線を、横に一本\n引いてください')}
+$('again').onclick=reset;
+$('auto').onclick=()=>{try{ac=ac||new AudioContext();ac.resume()}catch(_){}
+  const s=Math.random()*9;start(Array.from({length:N},(_,i)=>clamp(.45+.35*Math.sin(i/6+s)+.2*Math.sin(i/2.7+s*2))),Math.random())};
+$('send').onclick=async()=>{const url=location.href.split('#')[0]+'#m='+code(),b=$('send');
+  try{if(navigator.share)await navigator.share({title:'一筆の初日の出',text:'あなたに山を一つ贈ります',url});
+    else{await navigator.clipboard.writeText(url);b.textContent='リンクをコピーしました'}}
+  catch(e){if(e.name!=='AbortError')b.textContent='贈れませんでした'}};
+$('save').onclick=()=>{const c=document.createElement('canvas');c.width=cv.width;c.height=cv.height;const g=c.getContext('2d'),d=c.width/W;
+  g.drawImage(cv,0,0);g.scale(d,d);g.fillStyle='#231a14';g.textAlign='center';g.shadowColor='#fff6e0';g.shadowBlur=10;
+  const col=(s,px,size,font)=>{g.font=size+'px "'+font+'",serif';[...s].forEach((ch,i)=>g.fillText(ch,px,H*.08+size+i*size*1.15))};
+  const big=Math.min(W*.11,H*.08,70),small=Math.min(big*.4,H*.56/17);
+  col('謹賀新年',W*.87,big,'Yuji Boku');col($('l1').textContent,W*.87-big,small,'Yuji Syuku');col($('l2').textContent,W*.87-big-small*2,small,'Yuji Syuku');
+  const a=document.createElement('a');a.download='hatsuhinode.png';a.href=c.toDataURL();a.click()};
+addEventListener('resize',resize);
+addEventListener('hashchange',()=>{if(location.hash){reset0();fromHash()}});
+function reset0(){cancelAnimationFrame(raf);ridge=null;$('words').classList.remove('on');resize()}
+resize();if(!fromHash())reset();
+</script>
+</body>
+</html>
