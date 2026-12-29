@@ -1034,7 +1034,7 @@ function pickWords(){
   $('wordsSr').textContent=`謹賀新年 ${l1} ${l2}`;
 }
 function start(r,k,opts={}){
-  ridge=r;rough=k;received=!!opts.received;
+  ridge=r.map(v=>Math.round(v*35)/35);rough=Math.round(k*35)/35;received=!!opts.received;
   if(!opts.keepBox){drawnBox=null;drawnWidths=null}
   buildGeo();pickWords();sealSprite=null;
   for(const key in fired)delete fired[key];
