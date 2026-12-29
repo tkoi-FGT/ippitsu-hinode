@@ -78,7 +78,7 @@ const rgba=(h,a)=>{const c=hex(h);return`rgba(${c[0]},${c[1]},${c[2]},${a})`};
 
 /* ---------- 状態 ---------- */
 let W=0,H=0,DPR=1,phase='idle';           // idle | drawing | playing | done
-let pts=null,ridge=null,rough=0,received=false,drawnBox=null;
+let pts=null,ridge=null,rough=0,received=false,drawnBox=null,drawnWidths=null;
 let elapsed=0,lastNow=0,raf=0,freezeT=null,shownButtons=false;
 let camCv=null,cloudCv=null,paper=null,grainPat=null,sealSprite=null;
 let geo=null,layers=null,seedBase=7,l1='',l2='';
@@ -277,13 +277,6 @@ function makePaper(){
     g.fillStyle=`rgba(110,84,48,${.025+r()*.05})`;
     g.beginPath();g.arc(r()*W,r()*H,.5+r()*1.4,0,TAU);g.fill();
   }
-  // 薄い円相（描く前の静けさ）
-  const cx=W*.5,cy=H*.46,rad=Math.min(W,H)*.34;
-  g.lineCap='round';
-  g.strokeStyle='rgba(35,26,20,.020)';g.lineWidth=9;
-  g.beginPath();g.arc(cx,cy,rad,-2.05,2.75);g.stroke();
-  g.strokeStyle='rgba(35,26,20,.016)';g.lineWidth=4;
-  g.beginPath();g.arc(cx,cy,rad-3,-1.7,2.95);g.stroke();
 }
 function makeGrain(){
   const c=document.createElement('canvas');c.width=c.height=140;
@@ -370,8 +363,8 @@ function buildGeo(){
   let maxS=0;for(let i=0;i<=256;i++)maxS=Math.max(maxS,shapeMainRaw(i/256));
   const shapeMain=u=>clamp(shapeMainRaw(u)/maxS,0,1);
   const pkFar=clamp(1-pk,.2,.8);
-  const shapeFar=u=>clamp(.16+.52*env(u,pkFar)+.34*normAt(1-u)
-                          +detailFar[Math.round(u*256)]*.035,0,1);
+  const shapeFar=u=>clamp(.14+.47*env(u,pkFar)+.30*normAt(1-u)
+                          +detailFar[Math.round(u*256)]*.045,0,.94);
   const base=H*.945,amp=Math.min(H*.62,W*1.02);
   const farBase=H*.87,farAmp=amp*.45;
   const mkPts=(b,a,shape)=>Array.from({length:257},(_,i)=>{
@@ -511,7 +504,9 @@ function buildLayers(){
     g.fillStyle=gr;g.fillRect(0,base-tall*.32,W,H);
     // 針葉の細かな筆あとを密に重ねる（麓ほど濃く、上へ自然に消える）
     g.lineCap='round';
-    const trees=Array.from({length:Math.round(W*7)},()=>{const d=Math.pow(r(),1.7);return[r()*W,base-d*tall*.27,(1-d)*.8+.2]}).sort((a,b)=>a[1]-b[1]);
+    const trees=Array.from({length:Math.round(W*7)},()=>{const d=Math.pow(r(),1.7),tx=r()*W;
+      const lim=.185+.115*Math.abs(Math.sin(tx*.008+seedBase*.7))+.05*Math.sin(tx*.023+seedBase);
+      return[tx,base-d*tall*lim,(1-d)*.8+.2]}).sort((a,b)=>a[1]-b[1]);
     for(const[px,py,q]of trees){
       const h=2+q*6;g.strokeStyle=r()<.18?`rgba(130,132,88,${q*.4})`:`rgba(13,36,33,${.2+q*.55})`;g.lineWidth=.8+q*.7;
       g.beginPath();g.moveTo(px,py-h);g.lineTo(px,py+1);
@@ -520,7 +515,7 @@ function buildLayers(){
     g.fillStyle='#fbf3e3';
     const finger=(px,py,len,w,dx)=>{
       const L=[],R=[];
-      for(let k=0;k<=9;k++){const q=k/9,cx=px+dx*len*q+(r()-.5)*w*.9*q,cy=py+len*q,hw=w*Math.pow(1-q,1.3)+.3;
+      for(let k=0;k<=9;k++){const q=k/9,cx=px+dx*len*q+(r()-.5)*w*.9*q,cy=py+len*q,hw=w*Math.pow(1-q,1.02)+1.1;
         L.push([cx-hw,cy]);R.unshift([cx+hw,cy]);
         if(k>1&&k<7&&r()<.22&&len>tall*.07)finger(cx,cy,len*.3,hw*.6,dx+(r()<.5?-.6:.6))}
       g.beginPath();g.moveTo(px,py-2);L.concat(R).forEach(p=>g.lineTo(...p));g.fill();
@@ -528,9 +523,9 @@ function buildLayers(){
     for(let i=0;i<=256;i+=3){
       const c=sstep(.66,.97,geo.shapeMain(i/256));if(c<=0)continue;
       const[px,py]=mainPts[i];
-      finger(px,py+1,tall*c*(.03+Math.pow(r(),2.2)*.24),3+c*6,(px-pkX)/tall*.5+(r()-.5)*.2);
+      finger(px,py+1,tall*c*(.025+Math.pow(r(),2.6)*.185),4.5+c*7,(px-pkX)/tall*.5+(r()-.5)*.2);
     }
-    g.lineWidth=tall*.028;g.strokeStyle='#fbf3e3';g.lineJoin='round';g.beginPath();let on=false;
+    g.lineWidth=tall*.022;g.strokeStyle='#fbf3e3';g.lineJoin='round';g.beginPath();let on=false;
     mainPts.forEach((p,i)=>{if(geo.shapeMain(i/256)>.82){on?g.lineTo(...p):g.moveTo(...p);on=true}else on=false});g.stroke();
     g.restore();
     ridgeStroke(g,mainPts,.9,.5);                   // 主版の黒い稜線（引いた線の骨）
@@ -554,7 +549,7 @@ function buildLayers(){
       for(let i=0;i<count*Math.max(.6,W/1342);i++){
         const px=r()*(W+40)-20,swell=.4+.6*Math.abs(Math.sin(px/W*6+size));
         const h=size*sc*swell*(.6+r()*.65),w=h*(.46+r()*.12);
-        g.drawImage(sprites[i%4],px-w/2,wl-h+3,w,h);
+        g.drawImage(sprites[i%4],px-w/2,wl-h+3+Math.sin(px*.013+size)*5+r()*4,w,h);
       }
       if(haze){const m=g.createLinearGradient(0,wl-size*sc,0,wl+3);m.addColorStop(0,'rgba(226,200,184,0)');m.addColorStop(1,`rgba(226,200,184,${haze})`);
         g.save();g.globalCompositeOperation='source-atop';g.fillStyle=m;g.fillRect(0,wl-size*sc,W,size*sc+4);g.restore()}
@@ -598,16 +593,16 @@ function drawSky(t,now){
     const r=rnd(600),puff=g.createRadialGradient(0,0,0,0,0,1);
     puff.addColorStop(0,'rgba(255,240,222,.9)');puff.addColorStop(.45,'rgba(255,232,210,.45)');puff.addColorStop(1,'rgba(255,232,210,0)');
     g.fillStyle=puff;const u=clamp(W/90,7,15);
-    for(const[bx,by,bw,bh]of[[.22,.15,.34,.09],[.68,.25,.40,.08],[.35,.37,.30,.045]])
-      for(let i=0;i<150;i++){
-        const a=r()*TAU,d=Math.sqrt(r()),px=(bx+Math.cos(a)*d*bw)*W,py=(by+Math.sin(a)*d*bh)*H-(px-bx*W)*.06;
-        const k=u*1.7*(1.15-d*.6)*(.7+r()*.5);
-        for(const o of[-W,0,W]){g.save();g.translate(px+o,py);g.scale(k*1.7,k*.7);g.globalAlpha=(1-d*.6)*.75;
+    for(const[bx,by,bw,bh]of[[.22,.15,.38,.048],[.68,.25,.44,.042],[.35,.37,.34,.026]])
+      for(let i=0;i<210;i++){
+        const a=r()*TAU,d=Math.sqrt(r()),px=(bx+Math.cos(a)*d*bw)*W,py=(by+Math.sin(a)*d*bh)*H-(px-bx*W)*.045;
+        const k=u*1.55*(1.15-d*.6)*(.7+r()*.5);
+        for(const o of[-W,0,W]){g.save();g.translate(px+o,py);g.scale(k*2.7,k*.40);g.globalAlpha=(1-d*.6)*.42;
         g.beginPath();g.arc(0,0,1,0,TAU);g.fill();g.restore()}
       }
   });
-  const dx=calm?0:(now*.014)%W;
-  x.save();x.globalAlpha=skyA*(.35+.55*dawn);x.drawImage(cloudCv,dx,0,W,H);x.drawImage(cloudCv,dx-W,0,W,H);x.restore();
+  const dx=calm?0:(now*.005)%W;
+  x.save();x.globalAlpha=skyA*(.42+.58*dawn);x.drawImage(cloudCv,dx,0,W,H);x.drawImage(cloudCv,dx-W,0,W,H);x.restore();
   return dawn;
 }
 function drawSun(t,now,dawn){
@@ -630,10 +625,10 @@ function drawSun(t,now,dawn){
   x.restore();
 }
 let revealCv=null;
-function reveal(img,prog,topY){
+function reveal(img,prog,topY,softMul=1){
   const p=ease(prog);if(p<=0)return;
   if(p>=1){x.drawImage(img,0,0,W,H);return}
-  const revealY=lerp(topY,H+H*.08,p),soft=H*.085;
+  const revealY=lerp(topY,H+H*.08,p),soft=H*.085*softMul;
   if(!revealCv)revealCv=document.createElement('canvas');
   if(revealCv.width!==cv.width||revealCv.height!==cv.height){
     revealCv.width=cv.width;revealCv.height=cv.height;
@@ -650,7 +645,7 @@ function reveal(img,prog,topY){
   grad.addColorStop(1,'rgba(0,0,0,1)');
   g.fillStyle=grad;g.fillRect(0,revealY-soft,W,H-revealY+soft);
   const r=rnd(777);
-  for(let i=0;i<46;i++){
+  for(let i=0;i<Math.round(46*softMul);i++){
     const cx=r()*W,cy=revealY+(r()-.62)*soft*1.5,rad=8+r()*soft*.85;
     const bg=g.createRadialGradient(cx,cy,0,cx,cy,rad);
     bg.addColorStop(0,`rgba(0,0,0,${.28+r()*.4})`);
@@ -713,38 +708,121 @@ function startPts(){
   }
   return arr;
 }
-function drawMorphLine(t){
-  const p=easeIO((t-.15)/2.1);
-  const fade=1-ease((t-2.0)/1.1);if(fade<=0)return;
-  const sp=startPts();
-  const bleed=clamp(t/1.1)*14*(1-p*.6);
-  const passes=[[bleed+9,.10],[lerp(11,3.2,p)+4,.22],[lerp(11,3.2,p),.92]];
-  x.save();x.lineJoin=x.lineCap='round';x.strokeStyle='#17120e';
-  for(const[w,a]of passes){
-    x.globalAlpha=a*fade;x.lineWidth=w;x.beginPath();
-    for(let i=0;i<=160;i++){
-      const u=i/160,mp=geo.mainPts[Math.round(u*256)];
-      const px=lerp(sp[i][0],mp[0],p),py=lerp(sp[i][1],mp[1],p);
-      i?x.lineTo(px,py):x.moveTo(px,py);
+/* ---------- 筆の質感（連続した毛束のリボン） ---------- */
+// 点列全体を毛束ごとの連続パスとして描く。区間ごとの描き直しをしないので
+// 横向きの節が出ない。かすれは線に沿う白い筋（飛白）として現れる。
+function renderBrush(g,raw,alphaMul=1){
+  if(!raw||!raw.length)return;
+  // 等間隔に取り直し、太さと速度をなだらかにする
+  const pts=[{...raw[0],s:0}];
+  let acc=0,nextAt=5;
+  for(let i=1;i<raw.length;i++){
+    const a=raw[i-1],b=raw[i],seg=Math.hypot(b.x-a.x,b.y-a.y);
+    while(acc+seg>=nextAt&&seg>0){
+      const u=(nextAt-acc)/seg;
+      pts.push({x:lerp(a.x,b.x,u),y:lerp(a.y,b.y,u),
+                w:lerp(a.w,b.w,u),speed:lerp(a.speed||0,b.speed||0,u),s:nextAt});
+      nextAt+=5;
     }
-    x.stroke();
+    acc+=seg;
   }
+  const last=raw[raw.length-1];
+  if(pts.length<2||pts[pts.length-1].s<acc-1)
+    pts.push({x:last.x,y:last.y,w:last.w,speed:last.speed||0,s:acc});
+  const L=Math.max(acc,1),n=pts.length;
+  if(n<2){                                   // 点だけの時
+    g.save();g.globalAlpha=.8*alphaMul;g.fillStyle='#17120e';
+    g.beginPath();g.arc(pts[0].x,pts[0].y,Math.max(1.2,pts[0].w*.22),0,TAU);g.fill();
+    g.restore();return;
+  }
+  for(let pass=0;pass<2;pass++)              // 位置・太さ・速度の平滑化
+    for(let i=1;i<n-1;i++){
+      const a=pts[i-1],b=pts[i],c=pts[i+1];
+      b.x=(a.x+2*b.x+c.x)/4;b.y=(a.y+2*b.y+c.y)/4;
+      b.w=(a.w+2*b.w+c.w)/4;b.speed=(a.speed+2*b.speed+c.speed)/4;
+    }
+  for(let i=0;i<n;i++){                      // 法線と入り・抜きのテーパー
+    const a=pts[Math.max(0,i-1)],b=pts[Math.min(n-1,i+1)],q=pts[i];
+    const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
+    q.nx=-dy/len;q.ny=dx/len;
+    const entry=.16+.84*ease(q.s/48);
+    const exit=.10+.90*ease((L-q.s)/56);
+    q.ew=Math.max(.7,q.w*entry*exit);
+  }
+  g.save();g.fillStyle='#17120e';
+  // リボン: 中心線に沿う帯を短い台形の継ぎ目なしで敷く
+  const ribbon=(offRel,halfRel,alphaFn)=>{
+    const step=2;
+    for(let i=0;i<n-1;i+=step){
+      const j=Math.min(n-1,i+step),a=pts[i],b=pts[j];
+      const al=alphaFn(pts[(i+j)>>1]);
+      if(al<=.004)continue;
+      g.globalAlpha=clamp(al)*alphaMul;
+      const ax=a.x+a.nx*offRel*a.ew,ay=a.y+a.ny*offRel*a.ew;
+      const bx=b.x+b.nx*offRel*b.ew,by=b.y+b.ny*offRel*b.ew;
+      const ah=halfRel*a.ew,bh=halfRel*b.ew;
+      g.beginPath();
+      g.moveTo(ax+a.nx*ah,ay+a.ny*ah);g.lineTo(bx+b.nx*bh,by+b.ny*bh);
+      g.lineTo(bx-b.nx*bh,by-b.ny*bh);g.lineTo(ax-a.nx*ah,ay-a.ny*ah);
+      g.closePath();g.fill();
+    }
+  };
+  // にじみ（薄い帯を重ねて縁をぼかす）
+  ribbon(0,.78,() => .040);
+  ribbon(0,.60,() => .065);
+  ribbon(0,.47,() => .095);
+  // 芯（遅い所ほど濃く、墨だまりの代わり）
+  ribbon(0,.30,q=>.40+.30*clamp(1-q.speed*.9));
+  // 毛束: 速いとかすれて白い筋が残る。濃淡は線に沿ってゆっくり変わる
+  const strands=9;
+  for(let k=0;k<strands;k++){
+    const off=(k/(strands-1)-.5)*.80;
+    const phase=k*2.39,base=.30+.16*Math.abs(Math.sin(k*1.71));
+    const suscept=.45+.55*Math.abs(Math.sin(k*2.93+1.3));   // かすれやすさ
+    ribbon(off,.085*(1-Math.abs(off)*.55),q=>{
+      const dry=clamp((q.speed-.50)/1.05)*suscept;
+      const along=.74+.26*Math.sin(q.s*.016+phase)+.12*Math.sin(q.s*.043+phase*2.1);
+      return base*along*(1-.86*dry)*(.55+.45*clamp(1.15-q.speed*.55));
+    });
+  }
+  g.restore();
+}
+function profileWidth(u){                    // 引いた線の太さ分布（無ければ標準形）
+  if(drawnWidths){
+    const f=clamp(u)*(drawnWidths.length-1),i=Math.min(drawnWidths.length-2,f|0);
+    return lerp(drawnWidths[i],drawnWidths[i+1],f-i);
+  }
+  return lerp(13,7.5,rough)*(.45+.55*Math.sin(Math.PI*clamp(u*1.05,.02,.98)));
+}
+function drawMorphLine(t){
+  const p=easeIO((t-.15)/1.95);
+  const fade=1-ease((t-1.55)/1.0);if(fade<=0)return;
+  const sp=startPts(),arr=[];
+  for(let i=0;i<=160;i++){
+    const u=i/160,mp=geo.mainPts[Math.round(u*256)];
+    arr.push({x:lerp(sp[i][0],mp[0],p),y:lerp(sp[i][1],mp[1],p),
+              w:lerp(profileWidth(u),3.4,p),speed:lerp(.25+rough*.8,.15,p)});
+  }
+  const z=calm?1:1+.09*(1-easeIO(t/10));            // カメラの引き込み分を見込む
+  const ix=(16+(z-1)*W*.5)/z,iy=(16+(z-1)*H*.62)/z;
+  x.save();
+  x.beginPath();x.rect(ix,iy,W-2*ix,H-2*iy);x.clip();   // 枠の外へ伸びない
+  renderBrush(x,arr,fade);
   x.restore();
 }
 function drawReplay(t){
   const prog=clamp((t+2.4)/2.0);if(prog<=0)return;
-  const sp=startPts(),n=Math.floor(prog*160);
-  x.save();x.lineJoin=x.lineCap='round';x.strokeStyle='#17120e';
-  for(let pass=0;pass<2;pass++){
-    for(let i=1;i<=n;i++){
-      const u=i/160,taper=Math.sin(Math.PI*clamp(u*1.06,.02,.98));
-      x.globalAlpha=pass? .92:.12;
-      x.lineWidth=(pass?2.5+8.5*taper:7+13*taper);
-      x.beginPath();x.moveTo(sp[i-1][0],sp[i-1][1]);
-      x.lineTo(sp[i][0],sp[i][1]);x.stroke();
-    }
+  const sp=startPts(),head=prog*160,n=Math.floor(head),arr=[];
+  for(let i=0;i<=n;i++){
+    const u=i/160;
+    arr.push({x:sp[i][0],y:sp[i][1],w:profileWidth(u),speed:.25+rough*.95});
   }
-  x.restore();
+  if(n<160){                                  // 穂先の現在位置
+    const u=head/160,a=sp[n],b=sp[n+1],f=head-n;
+    arr.push({x:lerp(a[0],b[0],f),y:lerp(a[1],b[1],f),
+              w:profileWidth(u),speed:.25+rough*.95});
+  }
+  renderBrush(x,arr);
 }
 function drawBirds(t,now){
   const p=(t-5.6)/3.9;if(p<0||p>1.15)return;
@@ -757,6 +835,7 @@ function drawBirds(t,now){
   for(let i=0;i<7;i++){
     const ox=(r()-.5)*W*.16-dir*i*W*.028,oy=(r()-.5)*H*.07+Math.abs(i-3)*H*.008;
     const px=bx+ox,py=by+oy+Math.sin(now*.002+i)*2;
+    x.globalAlpha=clamp(Math.min(px,W-px)/(W*.20))*(1-ease((p-.90)/.20));
     const flap=Math.sin(now*.011+i*1.7)*7*s,w=(13+r()*5)*s;
     x.lineWidth=2*s;
     x.beginPath();
@@ -785,7 +864,7 @@ function wordsLayout(){
   const right=geo.su<.5;                       // 太陽と反対側
   const blockW=big+small*3.6;
   const x0=right?W*.905:W*.095+blockW;
-  return{big,small,x0,top:W<600?Math.max(H*.05,66):H*.050,
+  return{big,small,x0,top:Math.max(H*.05,64),
          cols:[{s:'謹賀新年',size:big,x:x0,font:'"Yuji Boku"'},
                {s:l1,size:small,x:x0-big*1.02,font:'"Yuji Syuku"'},
                {s:l2,size:small,x:x0-big*1.02-small*1.85,font:'"Yuji Syuku"'}]};
@@ -794,10 +873,10 @@ function drawWords(t){
   const start=6.2;if(t<start)return;
   const L=wordsLayout();
   // 短冊（題簽）: 藍の空の上でも言葉が読める、摺りの余白
-  const sealSize=L.big*.78,sealCy=L.top+L.big*4*1.13+sealSize*.75;
+  const sealSize=L.big*.78,sealCy=L.top+L.big*4.62+sealSize*.5;
   const cL=Math.min(...L.cols.map(c=>c.x))-L.small*.88,cR=L.x0+L.big*.58;
-  const textB=L.top+L.small*.62+(Math.max(l1.length,l2.length)-1)*L.small*1.13+L.small*.75;
-  const cT=L.top-H*.016,cB=Math.max(sealCy+sealSize*.72,textB);
+  const textB=L.top+L.small*.62+(Math.max(l1.length,l2.length)-1)*L.small*1.13+L.small*.62;
+  const cT=L.top-Math.min(H*.016,11),cB=Math.max(sealCy+sealSize*.60,textB);
   x.save();x.globalAlpha=ease((t-start)/.8);
   x.fillStyle='rgba(247,239,219,.94)';x.fillRect(cL,cT,cR-cL,cB-cT);
   x.strokeStyle='rgba(44,58,94,.85)';x.lineWidth=1.6;
@@ -847,7 +926,7 @@ function drawSeal(t){
   const start=8.62;if(t<start)return;
   if(!sealSprite)makeSeal();
   const L=wordsLayout(),size=L.big*.78;
-  const cx=L.x0,cy=L.top+L.big*4*1.13+size*.75;
+  const cx=L.x0,cy=L.top+L.big*4.62+size*.5;
   const p=clamp((t-start)/.34);
   const scale=lerp(1.75,1,easeOut(p))*(p>=1?1:1);
   x.save();x.translate(cx,cy);x.scale(scale,scale);
@@ -862,10 +941,10 @@ function drawScene(t,now){
     drawReplay(t);frameAndVignette();return;
   }
   const dawn=drawSky(t,now);
-  reveal(layers.far,(t-.55)/2.0,geo.farBase-geo.farAmp);
+  reveal(layers.far,(t-.35)/1.9,geo.farBase-geo.farAmp,1.7);
   drawSun(t,now,dawn);
   mist(geo.farBase-H*.015,H*.055,.26*ease((t-1.2)/2),now,1.3);
-  reveal(layers.mainBlue,(t-1.25)/2.3,geo.summitY);
+  reveal(layers.mainBlue,(t-.65)/1.8,geo.summitY,1.35);
   revealSide(layers.mainRed,(t-3.45)/2.75,geo.su>geo.pk?1:-1);
   // 稜線のリムライト
   const rim=ease((t-3.4)/2.4);
@@ -917,7 +996,7 @@ function pickWords(){
 }
 function start(r,k,opts={}){
   ridge=r;rough=k;received=!!opts.received;
-  if(!opts.keepBox)drawnBox=null;
+  if(!opts.keepBox){drawnBox=null;drawnWidths=null}
   buildGeo();pickWords();
   for(const key in fired)delete fired[key];
   shownButtons=false;
@@ -970,39 +1049,13 @@ function reset(){
 }
 
 /* ---------- 筆で引く ---------- */
-function brushSeg(a,b){
-  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
-  const nx=-dy/len,ny=dx/len,r=Math.random;
-  x.save();x.lineCap='round';x.strokeStyle='#17120e';
-  // にじみ
-  x.globalAlpha=.10;x.lineWidth=b.w*2.1;
-  x.beginPath();x.moveTo(a.x,a.y);x.lineTo(b.x,b.y);x.stroke();
-  // 毛束（かすれ）
-  const strands=7;
-  for(let s=0;s<strands;s++){
-    const off=(s/(strands-1)-.5)*b.w*.92;
-    const dry=b.speed>1.1&&r()<.45;               // 速いとかすれる
-    x.globalAlpha=dry?.12:.30+r()*.45;
-    x.lineWidth=Math.max(.7,b.w*.20*(1-Math.abs(off)/b.w));
-    const jx=(r()-.5)*1.6,jy=(r()-.5)*1.6;
-    x.beginPath();
-    x.moveTo(a.x+nx*off,a.y+ny*off);
-    x.lineTo(b.x+nx*off+jx,b.y+ny*off+jy);
-    x.stroke();
-  }
-  // 墨だまり（遅い所）
-  if(b.speed<.25){
-    x.globalAlpha=.30;x.fillStyle='#17120e';
-    x.beginPath();x.arc(b.x,b.y,b.w*.62,0,TAU);x.fill();
-  }
-  x.restore();
-}
 cv.addEventListener('pointerdown',e=>{
   initAudio();
   if(phase!=='idle')return;
   try{cv.setPointerCapture(e.pointerId)}catch(_){}
   phase='drawing';
-  pts=[{x:e.clientX,y:e.clientY,t:e.timeStamp,w:5,speed:0}];
+  pts=[{x:e.clientX,y:e.clientY,t:e.timeStamp,w:6,speed:0}];
+  x.drawImage(paper,0,0,W,H);renderBrush(x,pts);frameAndVignette();
   guideOff();$('nav').classList.remove('on');
   brushSoundStart();
 });
@@ -1012,10 +1065,11 @@ cv.addEventListener('pointermove',e=>{
   if(d<2.5)return;
   const speed=d/Math.max(8,e.timeStamp-a.t);       // px/ms
   const target=clamp(19-speed*11,3.2,19);
-  const taper=clamp(pts.length/7,.25,1);           // 入りのテーパー
   const b={x:e.clientX,y:e.clientY,t:e.timeStamp,
-           w:(a.w*.62+target*.38)*taper,speed};
-  brushSeg(a,b);pts.push(b);brushSoundMove(speed);
+           w:a.w*.60+target*.40,speed};
+  pts.push(b);
+  x.drawImage(paper,0,0,W,H);renderBrush(x,pts);frameAndVignette();
+  brushSoundMove(speed);
 });
 function endStroke(cancelled){
   if(phase!=='drawing'||!pts)return;
@@ -1028,7 +1082,13 @@ function endStroke(cancelled){
            <div class="sub">画面の三分の一ほど、引いてみてください</div>`);
     return;
   }
-  // 抜きのテーパー（最後の数点を細く重ねる）
+  // 引いた線の太さ分布を横位置で標本化し、モーフ線へ残す
+  const loX=Math.min(...xs),hiX=Math.max(...xs);
+  drawnWidths=Array.from({length:49},(_,i)=>{
+    const tx=lerp(loX,hiX,i/48);let best=p[0],bd=1e9;
+    for(const q of p){const dd=Math.abs(q.x-tx);if(dd<bd){bd=dd;best=q}}
+    return best.w;
+  });
   let len=0;for(let i=1;i<p.length;i++)len+=Math.hypot(p[i].x-p[i-1].x,p[i].y-p[i-1].y);
   const speed=len/Math.max(100,p[p.length-1].t-p[0].t);
   const r=toRidge(p);
