@@ -862,9 +862,11 @@ function drawDust(now,dawn){
 function wordsLayout(){
   const big=clamp(Math.min(W*.092,H*.066),27,57),small=big*.36;
   const right=geo.su<.5;                       // 太陽と反対側
-  const blockW=big+small*3.6;
-  const x0=right?W*.905:W*.095+blockW;
-  return{big,small,x0,top:Math.max(H*.05,64),
+  const pad=big*.55;                           // 枠の余白（大きな文字の半分強）
+  const edge=clamp(W*.04,12,20);               // 画面端からの距離
+  const textL=big*1.02+small*1.85+small*.5;    // 大きな文字の中心から左端の文字まで
+  const x0=right?W-edge-pad-big*.5:edge+pad+textL;
+  return{big,small,x0,pad,top:Math.max(H*.05,58+big*.43),
          cols:[{s:'謹賀新年',size:big,x:x0,font:'"Yuji Boku"'},
                {s:l1,size:small,x:x0-big*1.02,font:'"Yuji Syuku"'},
                {s:l2,size:small,x:x0-big*1.02-small*1.85,font:'"Yuji Syuku"'}]};
@@ -874,9 +876,9 @@ function drawWords(t){
   const L=wordsLayout();
   // 短冊（題簽）: 藍の空の上でも言葉が読める、摺りの余白
   const sealSize=L.big*.78,sealCy=L.top+L.big*4.62+sealSize*.5;
-  const cL=Math.min(...L.cols.map(c=>c.x))-L.small*.88,cR=L.x0+L.big*.58;
+  const cL=Math.min(...L.cols.map(c=>c.x))-L.small*.5-L.pad,cR=L.x0+L.big*.5+L.pad;
   const textB=L.top+L.small*.62+(Math.max(l1.length,l2.length)-1)*L.small*1.13+L.small*.62;
-  const cT=L.top-Math.min(H*.016,11),cB=Math.max(sealCy+sealSize*.60,textB);
+  const cT=L.top+L.big*.12-L.pad,cB=Math.max(sealCy+sealSize*.5,textB)+L.pad;
   x.save();x.globalAlpha=ease((t-start)/.8);
   x.fillStyle='rgba(247,239,219,.94)';x.fillRect(cL,cT,cR-cL,cB-cT);
   x.strokeStyle='rgba(44,58,94,.85)';x.lineWidth=1.6;
